@@ -66,8 +66,21 @@ function menuRemoverAcesso() {
   const ui = SpreadsheetApp.getUi();
   const r = ui.prompt('Remover acesso', 'Usuário que não poderá mais entrar', ui.ButtonSet.OK_CANCEL);
   if (r.getSelectedButton() !== ui.Button.OK) return;
-  const id = r.getResponseText().trim();
+  const entrada = r.getResponseText().trim();
+  if (!entrada) return;
   const props = PropertiesService.getScriptProperties();
+  const alvoLower = entrada.toLowerCase();
+  const morador = moradoresComLogin_().filter(m => m.id.toLowerCase() === alvoLower)[0];
+  const chaveExistente = props.getKeys().filter(k => k.indexOf('senha_') === 0 && k.slice(6).toLowerCase() === alvoLower)[0];
+  const id = morador ? morador.id : (chaveExistente ? chaveExistente.slice(6) : null);
+  if (!id || (!morador && !chaveExistente)) {
+    ui.alert('Usuário "' + entrada + '" não encontrado.');
+    return;
+  }
+  if (!props.getProperty('senha_' + id)) {
+    ui.alert('"' + id + '" já estava sem senha.');
+    return;
+  }
   props.deleteProperty('senha_' + id);
   props.setProperty('versao_' + id, String(Number(props.getProperty('versao_' + id) || 0) + 1));
   ui.alert('Acesso de "' + id + '" removido.');

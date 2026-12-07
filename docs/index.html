@@ -54,10 +54,9 @@
     <button id="createFirst" class="primary">Criar mês atual</button>
   </div>
 
-  <div id="main" hidden style="display:grid;gap:20px">
+  <div id="main" class="main" hidden>
     <div class="toolbar">
       <button id="copyResumo">Copiar resumo para o WhatsApp</button>
-      <span id="toolMsg" class="hint"></span>
     </div>
     <section class="panel" id="resumoPanel" hidden>
       <div class="panel-head"><h2>Resumo do mês</h2><span class="hint" id="resumoHint"></span></div>
@@ -73,6 +72,7 @@
         <label class="field"><span class="label">Real (AR$ por R$)</span><input id="real" class="num" inputmode="decimal" placeholder="ex. 290"></label>
       </div>
       <div class="hint" id="rentTotal"></div>
+      <label class="field"><span class="label">Observações do mês</span><input id="obs" maxlength="200" placeholder="opcional"></label>
     </section>
 
     <section class="panel">
