@@ -236,7 +236,7 @@ function lerTabela_(nome) {
   const sh = aba_(nome);
   const vals = sh.getDataRange().getValues();
   const cab = vals.shift().map(h => String(h).trim());
-  return vals.filter(r => r.some(c => c !== '' && c !== null)).map(r => {
+  return vals.filter(temDados_).map(r => {
     const o = {};
     cab.forEach((h, i) => { o[h] = r[i]; });
     return o;
@@ -262,7 +262,12 @@ function linhasDe_(nome) {
   const ultima = sh.getLastRow();
   if (ultima < 2) return [];
   return sh.getRange(2, 1, ultima - 1, ABAS[nome].length).getValues()
-    .filter(r => r.some(c => c !== '' && c !== null));
+    .filter(temDados_);
+}
+
+// Caixas de seleção vazias valem FALSE: uma linha só conta se tiver algum texto ou número.
+function temDados_(r) {
+  return r.some(c => c !== '' && c !== null && c !== false);
 }
 
 function num_(v) {

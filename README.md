@@ -1,5 +1,7 @@
 # Painel da república
 
+**Acessar o site: https://tazin9.github.io/republica-4a/**
+
 Site estático (GitHub Pages) para acompanhar as contas da casa, o aluguel, a escala de limpeza e os bidones de água.
 
 **Nenhum dado fica neste repositório.** Os dados ficam numa planilha Google privada. O site conversa com um Google Apps Script ligado à planilha, que só responde para quem entra com usuário e senha.
