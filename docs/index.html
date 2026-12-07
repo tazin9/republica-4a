@@ -1,0 +1,145 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="robots" content="noindex,nofollow">
+<title>República</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,600;12..96,700&family=Inter:wght@400;500;600&family=IBM+Plex+Mono:wght@400;500&display=swap">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+
+<div class="login" id="loginView" hidden>
+  <form id="loginForm" autocomplete="on">
+    <h1>República</h1>
+    <p class="muted" style="margin:0">Acesso só para os moradores.</p>
+    <label class="field"><span class="label">Usuário</span><input id="lUser" name="username" autocomplete="username" autocapitalize="none" spellcheck="false" required></label>
+    <label class="field"><span class="label">Senha</span><input id="lPass" name="password" type="password" autocomplete="current-password" required></label>
+    <button class="primary" type="submit" id="lBtn">Entrar</button>
+    <div class="err" id="lErr" role="alert"></div>
+  </form>
+</div>
+
+<div class="wrap" id="appView" hidden>
+  <header class="top">
+    <div>
+      <h1 id="title">República</h1>
+      <div class="muted" id="subtitle"></div>
+    </div>
+    <div class="monthbar">
+      <button id="prev" aria-label="Mês anterior">‹</button>
+      <select id="month" aria-label="Mês"></select>
+      <button id="next" aria-label="Próximo mês">›</button>
+      <button id="newMonth" class="primary">+ Novo mês</button>
+    </div>
+  </header>
+  <div class="actions">
+    <div id="status" class="status" role="status"></div>
+    <div class="userbar"><span id="whoami"></span><button id="btnSenha" class="ghost" type="button">Trocar senha</button><button id="btnSair" type="button">Sair</button></div>
+  </div>
+
+  <section class="panel" id="senhaPanel" hidden>
+    <div class="panel-head"><h2>Trocar senha</h2></div>
+    <form id="senhaForm" class="two">
+      <label class="field"><span class="label">Senha atual</span><input id="sAtual" type="password" autocomplete="current-password" required></label>
+      <label class="field"><span class="label">Nova senha (mín. 8)</span><input id="sNova" type="password" autocomplete="new-password" minlength="8" required></label>
+      <div class="toolbar"><button class="primary" type="submit">Salvar</button><button type="button" id="senhaClose">Cancelar</button><span class="hint" id="sMsg"></span></div>
+    </form>
+  </section>
+
+  <div id="emptyState" class="panel empty" hidden>
+    <h2>Nenhum mês lançado ainda</h2>
+    <button id="createFirst" class="primary">Criar mês atual</button>
+  </div>
+
+  <div id="main" hidden style="display:grid;gap:20px">
+    <div class="toolbar">
+      <button id="copyResumo">Copiar resumo para o WhatsApp</button>
+      <span id="toolMsg" class="hint"></span>
+    </div>
+    <section class="panel" id="resumoPanel" hidden>
+      <div class="panel-head"><h2>Resumo do mês</h2><span class="hint" id="resumoHint"></span></div>
+      <textarea id="resumoText" readonly aria-label="Resumo para o WhatsApp"></textarea>
+      <div class="toolbar"><button id="resumoClose">Fechar</button></div>
+    </section>
+    <section class="people" id="people" aria-label="Quanto cada um paga"></section>
+
+    <section class="panel">
+      <div class="panel-head"><h2>Cotações e aluguel</h2><span class="peek" id="peekRates"></span><span class="hint">AR$ por unidade, como foi pago no mês</span></div>
+      <div class="rates" id="rates">
+        <label class="field"><span class="label">Dólar (AR$ por US$)</span><input id="dolar" class="num" inputmode="decimal" placeholder="ex. 1.583"></label>
+        <label class="field"><span class="label">Real (AR$ por R$)</span><input id="real" class="num" inputmode="decimal" placeholder="ex. 290"></label>
+      </div>
+      <div class="hint" id="rentTotal"></div>
+    </section>
+
+    <section class="panel">
+      <div class="panel-head"><h2>Contas do mês</h2><span id="billsChip"></span></div>
+      <div class="tablewrap bwrap">
+        <table class="bills">
+          <thead><tr><th>Venc.</th><th>Serviço</th><th class="r">Total (AR$)</th><th class="r">vs mês ant.</th><th class="r">Por pessoa</th><th>Quem paga</th><th>Pago</th><th></th></tr></thead>
+          <tbody id="billsBody"></tbody>
+          <tfoot><tr><td></td><td>Total contas</td><td class="r num" id="ftTotal"></td><td class="r" id="ftDelta"></td><td class="r num" id="ftShare"></td><td colspan="3"></td></tr></tfoot>
+        </table>
+      </div>
+      <div class="actions">
+        <button id="addBill">+ Adicionar conta</button>
+        <span id="delWrap"></span>
+      </div>
+    </section>
+  </div>
+
+  <section class="panel" id="histPanel" hidden>
+    <div class="panel-head">
+      <h2>Histórico das contas</h2>
+      <div class="seg" role="group" aria-label="Moeda">
+        <button id="uArs" aria-pressed="true">AR$</button><button id="uBrl" aria-pressed="false">R$</button><button id="uUsd" aria-pressed="false">US$</button>
+      </div>
+    </div>
+    <div class="hint">Contas da casa empilhadas por serviço (sem aluguel), convertidas pela cotação de cada mês. Toque num mês para abrir.</div>
+    <div class="chartbox" id="chart"></div>
+    <div class="legend" id="legend"></div>
+    <div class="hcards" id="histCards"></div>
+  </section>
+
+  <section class="panel" id="limpPanel" hidden>
+    <div class="panel-head"><h2>Escala de limpeza</h2><span class="peek" id="peekLimp"></span>
+      <div class="monthbar"><button id="lPrev" aria-label="Mês anterior">‹</button><b id="lMonth" style="min-width:9ch;text-align:center"></b><button id="lNext" aria-label="Próximo mês">›</button></div>
+    </div>
+    <div class="hint" id="limpHint"></div>
+    <div class="cal" id="weeks"></div>
+  </section>
+
+  <section class="panel" id="bidPanel" hidden>
+    <div class="panel-head"><h2>Bidones de água</h2><span class="peek" id="peekBid"></span><span class="hint">Contado em bidones</span></div>
+    <div class="bidtot" id="bidTot"></div>
+    <div class="label">Dívida por pessoa</div>
+    <div class="saldo" id="bidSaldo"></div>
+    <details>
+      <summary style="cursor:pointer;font-weight:600">Lançar compra ou pagamento</summary>
+      <form id="bidForm" style="display:grid;gap:10px;margin-top:10px">
+        <div class="two">
+          <label class="field"><span class="label">Tipo</span><select id="bTipo"><option value="compra">Compra (divide entre quem marcar)</option><option value="pagamento">Pagamento (abate de quem marcar)</option></select></label>
+          <label class="field"><span class="label">Data</span><input id="bData" type="date"></label>
+          <label class="field"><span class="label">Bidones</span><input id="bQtd" class="num" inputmode="decimal" placeholder="ex. 3"></label>
+          <label class="field"><span class="label">Detalhe</span><input id="bDet" placeholder="opcional"></label>
+        </div>
+        <div class="checks" id="bWho"></div>
+        <div class="toolbar"><button type="submit" class="primary">Lançar</button><span class="hint" id="bMsg"></span></div>
+      </form>
+    </details>
+    <div class="tablewrap">
+      <table>
+        <thead id="bidHead"></thead>
+        <tbody id="bidBody"></tbody>
+      </table>
+    </div>
+  </section>
+</div>
+
+<script src="config.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
