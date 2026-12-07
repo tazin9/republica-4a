@@ -167,3 +167,4 @@ textarea{width:100%;min-height:180px;font-family:var(--f-num);font-size:.82rem;b
 .login h1{font-size:1.4rem}
 .login .err{color:var(--bad);font-size:.85rem;min-height:1.2em}
 .userbar{display:flex;gap:8px;align-items:center;font-size:.85rem;color:var(--muted)}
+.panel.soon{opacity:.75}

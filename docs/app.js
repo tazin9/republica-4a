@@ -11,7 +11,7 @@ let token=localStorage.getItem(TOKEN_KEY)||'';
 let D=null;              // dados vindos da planilha
 let PEOPLE=[], ALL=[], NAME={}, COLOR={};
 let months={}, cur=null, draft=null, unit='ars', dirty=false, saveTimer=null, saving=Promise.resolve();
-let limp={}, bid={};
+let limp={}, bid={}, SOON=new Set();
 
 /* ---------------- API ---------------- */
 async function api(acao,extra){
@@ -226,7 +226,8 @@ function weekOf(n){const d=new Date(ANCHOR+n*WEEK);const at=(arr)=>arr.length?ar
 function periodNow(){return Math.floor((todayUTC()-ANCHOR)/WEEK)}
 let lMonth=(()=>{const d=new Date();return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')})();
 function renderLimpeza(){
-  $('limpPanel').hidden=!ANCHOR||!COZ.length; if($('limpPanel').hidden) return;
+  $('soonLimp').hidden=!SOON.has('limpeza');
+  $('limpPanel').hidden=SOON.has('limpeza')||!ANCHOR||!COZ.length; if($('limpPanel').hidden) return;
   const box=$('weeks'); box.textContent='';
   {const w=weekOf(periodNow());$('peekLimp').textContent=`esta semana: ${NAME[w.coz]||'—'} (cozinha) · ${NAME[w.ban]||'—'} (banheiro)`}
   const [y,m]=lMonth.split('-').map(Number); $('lMonth').textContent=MES[m-1]+' '+y;
@@ -259,7 +260,7 @@ const fmtB=v=>v==null||!v?'—':Number(v).toLocaleString('pt-BR',{maximumFractio
 const r2=v=>Math.round(v*100)/100;
 function renderBidones(){
   const rows=Object.values(bid).sort((a,b)=>(a.data||'').localeCompare(b.data||'')||a.id.localeCompare(b.id));
-  $('bidPanel').hidden=false;
+  $('soonBid').hidden=!SOON.has('bidones'); $('bidPanel').hidden=SOON.has('bidones'); if(SOON.has('bidones')) return;
   const tot={},pes={},con={},pag={}; ALL.forEach(p=>{tot[p.id]=0;pes[p.id]=0;con[p.id]=0;pag[p.id]=0});
   rows.forEach(r=>ALL.forEach(p=>{const v=(r.split||{})[p.id]||0;tot[p.id]+=v;pes[p.id]+=(r.pesos||{})[p.id]||0;if(v>0)con[p.id]+=v;else pag[p.id]-=v}));
   const sum=r=>Object.values(r.split||{}).reduce((a,b)=>a+b,0);
@@ -311,6 +312,7 @@ function applyData(d){
   COZ=(d.config.limpeza_cozinha||'').split(',').map(s=>s.trim()).filter(Boolean);
   BAN=(d.config.limpeza_banheiro||'').split(',').map(s=>s.trim()).filter(Boolean);
   $('limpHint').textContent='Cada pessoa tem a semana inteira. Cozinha, sala e panos: '+COZ.map(k=>NAME[k]||k).join(' → ')+'. Banheiro: '+BAN.map(k=>NAME[k]||k).join(' → ')+'.';
+  SOON=new Set((d.config.em_breve||'').split(',').map(x=>x.trim().toLowerCase()).filter(Boolean));
   limp=d.limpeza||{};
   bid={}; (d.bidones||[]).forEach(b=>bid[b.id]=b);
   const editing=document.activeElement&&document.activeElement.closest&&document.activeElement.closest('#main');
@@ -401,7 +403,7 @@ $('lNext').addEventListener('click',()=>{lMonth=nextId(lMonth);renderLimpeza()})
 function initFold(){
   let st={}; try{st=JSON.parse(localStorage.getItem('fold')||'{}')}catch(e){}
   document.querySelectorAll('section.panel').forEach(sec=>{
-    if(sec.id==='resumoPanel'||sec.id==='senhaPanel')return;
+    if(sec.id==='resumoPanel'||sec.id==='senhaPanel'||sec.classList.contains('soon'))return;
     const head=sec.querySelector(':scope > .panel-head'); if(!head)return;
     const key=head.querySelector('h2').textContent.trim();
     sec.classList.add('fold'); sec.classList.toggle('collapsed',!st[key]);
