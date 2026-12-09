@@ -919,25 +919,155 @@ $('bidForm').addEventListener('submit', async e => {
   }
 });
 
-/* ---------------- atividade ---------------- */
-let LOG=null;
-function renderLog(){
-  $('logPanel').hidden=!Array.isArray(LOG); if(!LOG) return;
-  const sel=$('logWho'), keep=sel.value;
-  if(sel.options.length<=1){PEOPLE.forEach(p=>{const o=el('option',null,p.nome);o.value=p.id;sel.appendChild(o)})}
-  sel.value=keep;
-  const rows=LOG.filter(r=>!sel.value||r.usuario===sel.value);
-  const last=LOG.find(r=>r.acao!=='acesso'&&r.acao!=='login');
-  $('peekLog').textContent=last?`última alteração: ${NAME[last.usuario]||last.usuario}, ${fmtWhen(last.quando)}`:'';
-  const box=$('logList'); box.textContent='';
-  if(!rows.length){box.appendChild(el('div','hint','Nada registrado ainda.'));return}
-  rows.forEach(r=>{const row=el('div','logrow'+(r.acao==='login recusado'?' warn':''));
-    const who=el('span','who',NAME[r.usuario]||r.usuario); who.style.setProperty('--pc',COLOR[r.usuario]||'var(--line)');
-    const what=el('span','what'); what.append(el('b',null,r.acao)); if(r.detalhe) what.append(document.createTextNode(' '),el('span',null,r.detalhe));
-    row.append(el('span','when',fmtWhen(r.quando)),who,what); box.appendChild(row)});
+/* ---------------- notificações ---------------- */
+let LOG = null;
+let notifOpen = false;
+const seenKey = () => 'rep_log_visto_' + ((D && D.eu && D.eu.id) || '');
+
+function fmtWhen(q) {
+  const m = /^(\d{4})-(\d{2})-(\d{2}) (\d{2}):(\d{2})/.exec(q || '');
+  return m ? `${m[3]}/${m[2]} ${m[4]}:${m[5]}` : q || '';
 }
-function fmtWhen(q){const m=/^(\d{4})-(\d{2})-(\d{2}) (\d{2}):(\d{2})/.exec(q||'');return m?`${m[3]}/${m[2]} ${m[4]}:${m[5]}`:(q||'')}
-$('logWho').addEventListener('change',renderLog);
+
+function mesAtualId() {
+  const n = new Date();
+  return n.getFullYear() + '-' + String(n.getMonth() + 1).padStart(2, '0');
+}
+
+// data de vencimento "dd/mm" dentro do mês de referência (pode cair no mês seguinte)
+function vencDate(venc, mesId) {
+  const m = /^(\d{1,2})\/(\d{1,2})$/.exec(venc || '');
+  if (!m) return null;
+  let [y, mm] = mesId.split('-').map(Number);
+  const vm = Number(m[2]);
+  if (vm < mm - 6) y++;
+  return Date.UTC(y, vm - 1, Number(m[1]));
+}
+
+function importantes() {
+  const out = [];
+  if (!D) return out;
+  const eu = D.eu.id;
+  const id = months[mesAtualId()] ? mesAtualId() : ids().slice(-1)[0];
+  const m = id && (id === cur && draft ? draft : months[id]);
+  const hoje = todayUTC();
+  if (m) {
+    const rot = labelOf(id);
+    const c = calc(m);
+    (m.contas || []).forEach(b => {
+      if (b.valor == null) {
+        out.push({ nivel: 'warn', ic: '✏️', txt: `Falta lançar o valor de ${b.nome}`, sub: rot });
+        return;
+      }
+      if (b.pago) return;
+      const v = vencDate(b.venc, id);
+      if (v == null) return;
+      const dias = Math.round((v - hoje) / 864e5);
+      const quem = NAME[b.pagaPor] || b.pagaPor || '—';
+      if (dias < 0) out.push({ nivel: 'bad', ic: '⏰', txt: `${b.nome} venceu em ${b.venc} e não está marcada como paga`, sub: `Quem paga: ${quem}` });
+      else if (dias <= 3) out.push({ nivel: 'warn', ic: '📅', txt: `${b.nome} vence ${dias === 0 ? 'hoje' : dias === 1 ? 'amanhã' : 'em ' + dias + ' dias'} (${b.venc})`, sub: `${ars(b.valor)} · quem paga: ${quem}` });
+    });
+    if (!m.dolar || !m.real) out.push({ nivel: 'warn', ic: '💱', txt: `Faltam as cotações de ${rot}`, sub: 'Sem elas o aluguel e o total em R$ ficam em aberto' });
+    else if (/provis/i.test(m.obs || '')) out.push({ nivel: 'info', ic: '💱', txt: `As cotações de ${rot} são provisórias`, sub: `Dólar ${plain(m.dolar)} · Real ${plain(m.real)}` });
+    if (!c.missing) {
+      const deps = m.depositos || {};
+      Object.keys(c.payers).forEach(to => {
+        if (to !== eu && PEOPLE.some(p => p.id === eu) && !deps[eu + '>' + to])
+          out.push({ nivel: 'warn', ic: '💸', txt: `Você ainda não marcou o depósito de ${ars(c.payers[to].valor)} para ${NAME[to] || to}`, sub: rot + ' · ' + c.payers[to].nomes.join(', ') });
+      });
+      if (c.payers[eu]) {
+        const falta = PEOPLE.filter(p => p.id !== eu && !deps[p.id + '>' + eu]).map(p => p.nome);
+        if (falta.length) out.push({ nivel: 'info', ic: '💰', txt: `${falta.join(' e ')} ainda não ${falta.length > 1 ? 'marcaram' : 'marcou'} o depósito de ${ars(c.payers[eu].valor)} para você`, sub: rot });
+      }
+    }
+  }
+  if (LOG) {
+    const limite = new Date(Date.now() - 7 * 864e5);
+    const lim = limite.toISOString().slice(0, 10);
+    const rec = LOG.filter(r => r.acao === 'login recusado' && r.quando.slice(0, 10) >= lim);
+    if (rec.length) {
+      const alvos = [...new Set(rec.map(r => NAME[r.usuario] || r.usuario))].join(', ');
+      out.push({ nivel: 'bad', ic: '🔐', txt: `${rec.length} tentativa${rec.length > 1 ? 's' : ''} de login recusada${rec.length > 1 ? 's' : ''} nos últimos 7 dias`, sub: 'Usuários tentados: ' + alvos });
+    }
+  }
+  const ordem = { bad: 0, warn: 1, info: 2 };
+  return out.sort((a, b) => ordem[a.nivel] - ordem[b.nivel]);
+}
+
+function logsNovos() {
+  if (!LOG || !D) return [];
+  const visto = localStorage.getItem(seenKey()) || '';
+  return LOG.filter(r => r.quando > visto && r.usuario !== D.eu.id && r.acao !== 'acesso');
+}
+
+function renderNotif() {
+  const imp = importantes();
+  const novos = logsNovos();
+  const urgentes = imp.filter(n => n.nivel !== 'info').length;
+  const total = urgentes + novos.length;
+  const badge = $('notifBadge');
+  badge.hidden = !total;
+  badge.textContent = total > 99 ? '99+' : String(total);
+  $('btnNotif').title = total ? `${urgentes} aviso(s) e ${novos.length} atividade(s) nova(s)` : 'Sem novidades';
+
+  const box = $('notifImp');
+  box.textContent = '';
+  if (!imp.length) {
+    const ok = el('div', 'nitem ok');
+    ok.append(el('span', 'ic', '✅'), el('span', null, 'Tudo em dia no mês.'));
+    box.appendChild(ok);
+  }
+  imp.forEach(n => {
+    const it = el('div', 'nitem ' + n.nivel);
+    const t = el('span', null, n.txt);
+    if (n.sub) t.appendChild(el('small', null, n.sub));
+    it.append(el('span', 'ic', n.ic), t);
+    box.appendChild(it);
+  });
+  renderLog(novos);
+}
+
+function renderLog(novos) {
+  const sel = $('logWho');
+  const keep = sel.value;
+  if (sel.options.length <= 1) PEOPLE.forEach(p => { const o = el('option', null, p.nome); o.value = p.id; sel.appendChild(o); });
+  sel.value = keep;
+  const list = $('logList');
+  list.textContent = '';
+  if (!LOG) { list.appendChild(el('div', 'hint', 'O registro ainda não está disponível.')); return; }
+  const novosSet = new Set(novos || logsNovos());
+  const rows = LOG.filter(r => !sel.value || r.usuario === sel.value);
+  if (!rows.length) { list.appendChild(el('div', 'hint', 'Nada registrado ainda.')); return; }
+  rows.forEach(r => {
+    const row = el('div', 'logrow' + (r.acao === 'login recusado' ? ' warn' : '') + (novosSet.has(r) ? ' new' : ''));
+    const who = el('span', 'who', NAME[r.usuario] || r.usuario);
+    who.style.setProperty('--pc', COLOR[r.usuario] || 'var(--line)');
+    const what = el('span', 'what');
+    what.append(el('b', null, r.acao));
+    if (r.detalhe) what.append(document.createTextNode(' '), el('span', null, r.detalhe));
+    row.append(el('span', 'when', fmtWhen(r.quando)), who, what);
+    list.appendChild(row);
+  });
+}
+
+function setNotif(open) {
+  notifOpen = open;
+  $('notifPanel').hidden = !open;
+  $('notifBack').hidden = !open;
+  $('btnNotif').setAttribute('aria-expanded', String(open));
+  if (open) {
+    renderNotif();
+    $('notifClose').focus();
+  } else if (LOG && LOG.length) {
+    localStorage.setItem(seenKey(), LOG[0].quando);
+    renderNotif();
+  }
+}
+$('btnNotif').addEventListener('click', () => setNotif(!notifOpen));
+$('notifClose').addEventListener('click', () => setNotif(false));
+$('notifBack').addEventListener('click', () => setNotif(false));
+document.addEventListener('keydown', e => { if (e.key === 'Escape' && notifOpen) setNotif(false); });
+$('logWho').addEventListener('change', () => renderLog());
 
 /* ---------------- dados ---------------- */
 
@@ -1012,7 +1142,7 @@ function applyData(d) {
   LOG = Array.isArray(d.log) ? d.log : null;
   renderLimpeza();
   renderBidones();
-  renderLog();
+  renderNotif();
 }
 
 async function load(quiet) {
@@ -1049,6 +1179,7 @@ function save() {
   dirty = true;
   renderPeople();
   renderHistory();
+  renderNotif();
   clearTimeout(saveTimer);
   saveTimer = setTimeout(flush, 700);
 }

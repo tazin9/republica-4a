@@ -37,7 +37,7 @@
   </header>
   <div class="actions">
     <div id="status" class="status" role="status"></div>
-    <div class="userbar"><span id="whoami"></span><button id="btnSenha" class="ghost" type="button">Trocar senha</button><button id="btnSair" type="button">Sair</button></div>
+    <div class="userbar"><button id="btnNotif" class="bell" type="button" aria-label="Notificações" aria-expanded="false">🔔<span id="notifBadge" class="badge" hidden></span></button><span id="whoami"></span><button id="btnSenha" class="ghost" type="button">Trocar senha</button><button id="btnSair" type="button">Sair</button></div>
   </div>
 
   <section class="panel" id="senhaPanel" hidden>
@@ -104,13 +104,6 @@
     <div class="hcards" id="histCards"></div>
   </section>
 
-  <section class="panel" id="logPanel" hidden>
-    <div class="panel-head"><h2>Atividade</h2><span class="peek" id="peekLog"></span>
-      <label class="field" style="grid-auto-flow:column;align-items:center;gap:6px"><span class="label">Quem</span><select id="logWho"><option value="">Todos</option></select></label>
-    </div>
-    <div class="hint">Entradas no site e alterações feitas por cada um, da mais recente para a mais antiga.</div>
-    <div class="logs" id="logList"></div>
-  </section>
 
   <section class="panel soon" id="soonLimp" hidden>
     <div class="panel-head"><h2>Escala de limpeza</h2><span class="chip warn">Em breve</span></div>
@@ -153,6 +146,21 @@
     </div>
   </section>
 </div>
+
+
+<div class="notif-back" id="notifBack" hidden></div>
+<aside class="notif" id="notifPanel" hidden aria-label="Notificações">
+  <div class="notif-head"><h2>Notificações</h2><button id="notifClose" class="ghost" type="button" aria-label="Fechar">✕</button></div>
+  <div class="notif-body">
+    <div class="label">Importantes</div>
+    <div id="notifImp" class="nimp"></div>
+    <div class="notif-sub">
+      <div class="label">Registro de atividade</div>
+      <select id="logWho" aria-label="Filtrar por pessoa"><option value="">Todos</option></select>
+    </div>
+    <div class="logs" id="logList"></div>
+  </div>
+</aside>
 
 <script src="config.js"></script>
 <script src="app.js"></script>
