@@ -919,6 +919,26 @@ $('bidForm').addEventListener('submit', async e => {
   }
 });
 
+/* ---------------- atividade ---------------- */
+let LOG=null;
+function renderLog(){
+  $('logPanel').hidden=!Array.isArray(LOG); if(!LOG) return;
+  const sel=$('logWho'), keep=sel.value;
+  if(sel.options.length<=1){PEOPLE.forEach(p=>{const o=el('option',null,p.nome);o.value=p.id;sel.appendChild(o)})}
+  sel.value=keep;
+  const rows=LOG.filter(r=>!sel.value||r.usuario===sel.value);
+  const last=LOG.find(r=>r.acao!=='acesso'&&r.acao!=='login');
+  $('peekLog').textContent=last?`última alteração: ${NAME[last.usuario]||last.usuario}, ${fmtWhen(last.quando)}`:'';
+  const box=$('logList'); box.textContent='';
+  if(!rows.length){box.appendChild(el('div','hint','Nada registrado ainda.'));return}
+  rows.forEach(r=>{const row=el('div','logrow'+(r.acao==='login recusado'?' warn':''));
+    const who=el('span','who',NAME[r.usuario]||r.usuario); who.style.setProperty('--pc',COLOR[r.usuario]||'var(--line)');
+    const what=el('span','what'); what.append(el('b',null,r.acao)); if(r.detalhe) what.append(document.createTextNode(' '),el('span',null,r.detalhe));
+    row.append(el('span','when',fmtWhen(r.quando)),who,what); box.appendChild(row)});
+}
+function fmtWhen(q){const m=/^(\d{4})-(\d{2})-(\d{2}) (\d{2}):(\d{2})/.exec(q||'');return m?`${m[3]}/${m[2]} ${m[4]}:${m[5]}`:(q||'')}
+$('logWho').addEventListener('change',renderLog);
+
 /* ---------------- dados ---------------- */
 
 function applyData(d) {
@@ -989,8 +1009,10 @@ function applyData(d) {
   } else {
     renderAll();
   }
+  LOG = Array.isArray(d.log) ? d.log : null;
   renderLimpeza();
   renderBidones();
+  renderLog();
 }
 
 async function load(quiet) {
@@ -1041,7 +1063,10 @@ function flush(opts) {
   setStatus('Salvando…');
   saving = saving
     .then(() => api('salvarMes', { mes: body }, { keepalive: !!(opts && opts.keepalive), token: authToken }))
-    .then(() => setStatus('Salvo na planilha'))
+    .then(() => {
+      setStatus('Salvo na planilha');
+      setTimeout(() => { if (!dirty && token) load(true); }, 1500);
+    })
     .catch(e => {
       dirty = true;
       setStatus('Não foi possível salvar: ' + e.message, true);

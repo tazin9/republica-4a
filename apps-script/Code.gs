@@ -15,6 +15,8 @@ const MAX_TENTATIVAS = 5;       // erros de senha seguidos antes de bloquear
 const BLOQUEIO_MIN = 15;        // minutos de bloqueio depois disso
 const ITERACOES = 2000;         // custo do hash da senha
 const SENHA_MIN = 8;
+const FUSO = 'America/Argentina/Buenos_Aires'; // horário gravado no log
+const LOG_NO_SITE = 150;        // quantas linhas do log o site mostra
 
 const ABAS = {
   moradores: ['id', 'nome', 'tipo'],
@@ -26,6 +28,7 @@ const ABAS = {
   depositos: ['mes', 'de', 'para', 'feito'],
   limpeza: ['semana', 'cozinha_feito', 'banheiro_feito'],
   bidones: ['id', 'data', 'tipo', 'detalhe', 'quem', 'bidones', 'pesos'],
+  log: ['data_hora', 'usuario', 'acao', 'detalhe'],
 };
 
 /* ------------------------------------------------------------------ menu */
@@ -106,12 +109,12 @@ function doPost(e) {
     const eu = verificarToken_(req.token);
     if (!eu) return json_({ ok: false, erro: 'sessao', mensagem: 'Sessão expirada. Entre de novo.' });
     switch (acao) {
-      case 'dados': return json_({ ok: true, dados: lerTudo_(eu) });
-      case 'salvarMes': return json_(comTrava_(() => salvarMes_(req.mes)));
-      case 'apagarMes': return json_(comTrava_(() => apagarMes_(req.id)));
-      case 'limpeza': return json_(comTrava_(() => marcarLimpeza_(req)));
-      case 'bidonAdd': return json_(comTrava_(() => bidonAdd_(req.lanc)));
-      case 'bidonDel': return json_(comTrava_(() => bidonDel_(req.id)));
+      case 'dados': registrarAcesso_(eu); return json_({ ok: true, dados: lerTudo_(eu) });
+      case 'salvarMes': return json_(comTrava_(() => salvarMes_(req.mes, eu)));
+      case 'apagarMes': return json_(comTrava_(() => apagarMes_(req.id, eu)));
+      case 'limpeza': return json_(comTrava_(() => marcarLimpeza_(req, eu)));
+      case 'bidonAdd': return json_(comTrava_(() => bidonAdd_(req.lanc, eu)));
+      case 'bidonDel': return json_(comTrava_(() => bidonDel_(req.id, eu)));
       case 'trocarSenha': return json_(trocarSenha_(eu, req));
       default: return json_({ ok: false, erro: 'ação desconhecida' });
     }
@@ -145,10 +148,13 @@ function login_(req) {
   const ok = m && conferirSenha_(m.id, senha);
   if (!ok) {
     cache.put(chaveFalha, String(falhas + 1), BLOQUEIO_MIN * 60);
+    registrar_(id || '?', 'login recusado', 'Senha ou usuário incorretos' + (falhas + 1 >= MAX_TENTATIVAS ? ' (bloqueado por ' + BLOQUEIO_MIN + ' min)' : ''));
     Utilities.sleep(400);
     return { ok: false, erro: 'credenciais', mensagem: 'Usuário ou senha incorretos.' };
   }
   cache.remove(chaveFalha);
+  registrar_(m.id, 'login', 'Entrou no site');
+  cache.put('acesso_' + m.id, '1', 3600);
   return { ok: true, token: criarToken_(m.id), eu: { id: m.id, nome: m.nome } };
 }
 
@@ -157,6 +163,7 @@ function trocarSenha_(eu, req) {
   const nova = String(req.nova || '');
   if (nova.length < SENHA_MIN) return { ok: false, erro: 'senha', mensagem: 'A nova senha precisa ter pelo menos ' + SENHA_MIN + ' caracteres.' };
   gravarSenha_(eu.id, nova);
+  registrar_(eu.id, 'senha', 'Trocou a própria senha');
   return { ok: true, token: criarToken_(eu.id) };
 }
 
@@ -293,7 +300,7 @@ function vazio_(v) { return v === null ? '' : v; }
 
 function bool_(v) { return v === true || String(v).toUpperCase() === 'TRUE'; }
 
-function lerTudo_(eu) {
+function lerTudo_(eu, semLog) {
   const moradores = lerTabela_('moradores').filter(m => m.id).map(m => ({
     id: texto_(m.id), nome: texto_(m.nome) || texto_(m.id), tipo: texto_(m.tipo) || 'morador',
   }));
@@ -335,7 +342,7 @@ function lerTudo_(eu) {
     const p = num_(r.pesos); if (p) b.pesos[q] = (b.pesos[q] || 0) + p;
   });
 
-  return { eu: eu, moradores: moradores, config: config, servicos: servicos, meses: meses, limpeza: limpeza, bidones: Object.keys(bid).map(k => bid[k]) };
+  return { eu: eu, moradores: moradores, config: config, servicos: servicos, meses: meses, limpeza: limpeza, bidones: Object.keys(bid).map(k => bid[k]), log: semLog ? [] : lerLog_() };
 }
 
 /* ------------------------------------------------------------------ gravação */
@@ -346,9 +353,10 @@ function idsValidos_() {
 
 function texCurto_(v, max) { return String(v == null ? '' : v).trim().slice(0, max || 80); }
 
-function salvarMes_(m) {
+function salvarMes_(m, eu) {
   if (!m || !/^\d{4}-\d{2}$/.test(m.mes || '')) throw new Error('Mês inválido');
   const id = m.mes;
+  const antes = lerTudo_(eu, true).meses[id] || null;
   const ids = idsValidos_();
   const valido = x => ids.indexOf(x) >= 0;
 
@@ -376,20 +384,24 @@ function salvarMes_(m) {
   });
   deps.sort((a, b) => a[0].localeCompare(b[0]));
   reescrever_('depositos', deps);
+  const depois = lerTudo_(eu, true).meses[id];
+  const mudancas = diffMes_(antes, depois, nomesPorId_());
+  if (mudancas.length) registrar_(eu.id, antes ? 'alterou mês' : 'criou mês', rotuloMes_(id) + ': ' + mudancas.join('; '));
   return { ok: true };
 }
 
-function apagarMes_(id) {
+function apagarMes_(id, eu) {
   if (!/^\d{4}-\d{2}$/.test(id || '')) throw new Error('Mês inválido');
   ['meses', 'aluguel', 'contas', 'depositos'].forEach(nome => {
     const linhas = linhasDe_(nome).filter(r => texto_(r[0], 'yyyy-MM') !== id)
       .map(r => { r[0] = texto_(r[0], 'yyyy-MM'); if (nome === 'contas') r[3] = texto_(r[3], 'dd/MM'); return r; });
     reescrever_(nome, linhas);
   });
+  registrar_(eu.id, 'apagou mês', rotuloMes_(id));
   return { ok: true };
 }
 
-function marcarLimpeza_(req) {
+function marcarLimpeza_(req, eu) {
   const semana = String(req.semana || '');
   if (!/^\d{4}-\d{2}-\d{2}$/.test(semana)) throw new Error('Semana inválida');
   const campo = req.campo === 'banheiro' ? 2 : req.campo === 'cozinha' ? 1 : 0;
@@ -400,10 +412,11 @@ function marcarLimpeza_(req) {
   l[campo] = !!req.feito;
   linhas.sort((a, b) => a[0].localeCompare(b[0]));
   reescrever_('limpeza', linhas);
+  registrar_(eu.id, 'limpeza', (campo === 1 ? 'Cozinha' : 'Banheiro') + ' da semana de ' + semana + (req.feito ? ' marcada como feita' : ' desmarcada'));
   return { ok: true };
 }
 
-function bidonAdd_(lanc) {
+function bidonAdd_(lanc, eu) {
   if (!lanc) throw new Error('Lançamento vazio');
   const data = String(lanc.data || '');
   if (data && !/^\d{4}-\d{2}-\d{2}$/.test(data)) throw new Error('Data inválida');
@@ -415,13 +428,104 @@ function bidonAdd_(lanc) {
     [id, data, tipo, texCurto_(lanc.detalhe, 120), k, num_(lanc.split[k]) || 0, '']);
   if (!novas.length) throw new Error('Ninguém marcado');
   sh.getRange(sh.getLastRow() + 1, 1, novas.length, ABAS.bidones.length).setValues(novas.map(r => r.map(seguro_)));
+  registrar_(eu.id, 'bidones', 'Lançou ' + tipo + ' em ' + (data || 'sem data') + ': ' + novas.map(r => (nomesPorId_()[r[4]] || r[4]) + ' ' + numTxt_(r[5])).join(', '));
   return { ok: true, id: id };
 }
 
-function bidonDel_(id) {
+function bidonDel_(id, eu) {
   id = String(id || '');
   if (!id) throw new Error('Lançamento inválido');
-  const linhas = linhasDe_('bidones').filter(r => texto_(r[0]) !== id).map(r => { r[1] = texto_(r[1]); return r; });
+  const todas = linhasDe_('bidones');
+  const apagadas = todas.filter(r => texto_(r[0]) === id);
+  const linhas = todas.filter(r => texto_(r[0]) !== id).map(r => { r[1] = texto_(r[1]); return r; });
   reescrever_('bidones', linhas);
+  if (apagadas.length) registrar_(eu.id, 'bidones', 'Apagou o lançamento de ' + texto_(apagadas[0][1]) + ' (' + texto_(apagadas[0][3]) + ')');
   return { ok: true };
+}
+
+/* ------------------------------------------------------------------ log */
+
+function abaLog_() {
+  const ss = SpreadsheetApp.getActive();
+  let sh = ss.getSheetByName('log');
+  if (!sh) {
+    sh = ss.insertSheet('log');
+    sh.getRange(1, 1, 1, ABAS.log.length).setValues([ABAS.log]).setFontWeight('bold');
+    sh.setFrozenRows(1);
+    sh.getRange('A:D').setNumberFormat('@');
+  }
+  return sh;
+}
+
+function registrar_(usuario, acao, detalhe) {
+  try {
+    const quando = Utilities.formatDate(new Date(), FUSO, 'yyyy-MM-dd HH:mm:ss');
+    abaLog_().appendRow([quando, seguro_(String(usuario).slice(0, 40)), acao, seguro_(String(detalhe || '').slice(0, 1000))]);
+  } catch (e) {
+    // o log nunca pode impedir o uso do site
+  }
+}
+
+function registrarAcesso_(eu) {
+  const cache = CacheService.getScriptCache();
+  if (cache.get('acesso_' + eu.id)) return;
+  cache.put('acesso_' + eu.id, '1', 3600);
+  registrar_(eu.id, 'acesso', 'Abriu o site');
+}
+
+function lerLog_() {
+  const sh = abaLog_();
+  const ultima = sh.getLastRow();
+  if (ultima < 2) return [];
+  const n = Math.min(LOG_NO_SITE, ultima - 1);
+  return sh.getRange(ultima - n + 1, 1, n, 4).getValues().reverse().map(r => ({
+    quando: texto_(r[0], 'yyyy-MM-dd HH:mm:ss'), usuario: texto_(r[1]), acao: texto_(r[2]), detalhe: texto_(r[3]),
+  }));
+}
+
+const MESES_PT_ = ['Janeiro', 'Fevereiro', 'Março', 'Abril', 'Maio', 'Junho', 'Julho', 'Agosto', 'Setembro', 'Outubro', 'Novembro', 'Dezembro'];
+function nomesPorId_() {
+  const o = {};
+  lerTabela_('moradores').forEach(m => { if (m.id) o[texto_(m.id)] = texto_(m.nome) || texto_(m.id); });
+  return o;
+}
+
+function rotuloMes_(id) { const p = id.split('-'); return MESES_PT_[Number(p[1]) - 1] + '/' + p[0].slice(2); }
+
+function numTxt_(n) {
+  if (n === null || n === undefined || n === '') return '—';
+  const neg = n < 0, v = Math.abs(Number(n));
+  const [int, dec] = v.toFixed(2).split('.');
+  const txt = int.replace(/\B(?=(\d{3})+(?!\d))/g, '.') + (dec === '00' ? '' : ',' + dec);
+  return (neg ? '-' : '') + txt;
+}
+
+function diffMes_(a, b, nomes) {
+  const out = [];
+  const nm = k => (nomes && nomes[k]) || k;
+  if (!a) {
+    out.push((b.contas || []).length + ' contas');
+    return out;
+  }
+  if (a.dolar !== b.dolar) out.push('dólar ' + numTxt_(a.dolar) + ' → ' + numTxt_(b.dolar));
+  if (a.real !== b.real) out.push('real ' + numTxt_(a.real) + ' → ' + numTxt_(b.real));
+  if ((a.obs || '') !== (b.obs || '')) out.push('obs "' + (b.obs || '') + '"');
+  const quem = Object.keys(Object.assign({}, a.aluguel, b.aluguel));
+  quem.forEach(k => { if ((a.aluguel[k] || 0) !== (b.aluguel[k] || 0)) out.push('aluguel ' + nm(k) + ' US$ ' + numTxt_(a.aluguel[k]) + ' → ' + numTxt_(b.aluguel[k])); });
+  const porNome = l => { const o = {}; (l || []).forEach(c => { o[c.nome] = c; }); return o; };
+  const ca = porNome(a.contas), cb = porNome(b.contas);
+  Object.keys(cb).forEach(n => {
+    const x = ca[n], y = cb[n];
+    if (!x) { out.push('nova conta ' + n + (y.valor !== null ? ' ' + numTxt_(y.valor) : '')); return; }
+    if (x.valor !== y.valor) out.push(n + ' ' + numTxt_(x.valor) + ' → ' + numTxt_(y.valor));
+    if ((x.venc || '') !== (y.venc || '')) out.push(n + ' vencimento ' + (y.venc || '—'));
+    if (x.pagaPor !== y.pagaPor) out.push(n + ' paga por ' + (y.pagaPor ? nm(y.pagaPor) : '—'));
+    if (x.pago !== y.pago) out.push(n + (y.pago ? ' marcada como paga' : ' desmarcada como paga'));
+  });
+  Object.keys(ca).forEach(n => { if (!cb[n]) out.push('removeu ' + n); });
+  const deps = Object.keys(Object.assign({}, a.depositos, b.depositos));
+  deps.forEach(k => {
+    if (!!a.depositos[k] !== !!b.depositos[k]) out.push('depósito ' + k.split('>').map(nm).join(' → ') + (b.depositos[k] ? ' feito' : ' desmarcado'));
+  });
+  return out;
 }

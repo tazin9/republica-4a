@@ -1009,3 +1009,11 @@ textarea {
 .panel.soon {
   opacity: .75;
 }
+.logs{display:grid;gap:0}
+.logrow{display:grid;grid-template-columns:92px 90px 1fr;gap:4px 12px;padding:8px 0;border-bottom:1px solid var(--line);font-size:.85rem;align-items:baseline}
+.logrow .when{font-family:var(--f-num);color:var(--muted);font-size:.78rem}
+.logrow .who{font-weight:600;border-left:3px solid var(--pc);padding-left:6px}
+.logrow .what b{font-weight:600}
+.logrow .what span{color:var(--muted)}
+.logrow.warn .what b{color:var(--bad)}
+@media (max-width:520px){.logrow{grid-template-columns:auto 1fr}.logrow .what{grid-column:1 / -1}}
